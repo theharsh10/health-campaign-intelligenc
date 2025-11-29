@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Health Campaign Intelligence Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Header Section -->
+        <header class="dashboard-header">
+            <div class="header-left">
+                <h1 class="campaign-title">Health Campaign Intelligence</h1>
+                <p class="tagline">Where Empathy Meets Innovation</p>
+            </div>
+            <div class="header-right">
+                <div class="status-badge status-badge--on-track">On Track</div>
+                <div class="progress-circle">
+                    <svg width="60" height="60">
+                        <circle cx="30" cy="30" r="25" fill="none" stroke="var(--color-secondary)" stroke-width="4"></circle>
+                        <circle cx="30" cy="30" r="25" fill="none" stroke="var(--color-primary)" stroke-width="4" stroke-dasharray="157" stroke-dashoffset="55" transform="rotate(-90 30 30)"></circle>
+                        <text x="30" y="35" text-anchor="middle" font-size="14" font-weight="600" fill="var(--color-text)">65%</text>
+                    </svg>
+                </div>
+                <div class="sync-status">
+                    <span class="sync-dot"></span>
+                    <span class="sync-text">Live</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Campaign Selector & Time Range -->
+        <section class="controls-section">
+            <div class="control-group">
+                <label class="control-label">Campaign</label>
+                <select id="campaignSelector" class="form-control">
+                    <option value="maternal-health-gaya">Maternal Health Awareness - Gaya District</option>
+                    <option value="immunization-muzaffarpur">Immunization Campaign - Muzaffarpur</option>
+                    <option value="asha-training-vaishali">ASHA Training Program - Vaishali</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label class="control-label">Date Range</label>
+                <input type="text" class="form-control" value="Nov 25, 2025 - Dec 09, 2025" readonly>
+            </div>
+            <div class="control-group">
+                <label class="control-label">Compare</label>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="comparisonToggle">
+                    <span class="toggle-slider"></span>
+                </label>
+                <span class="toggle-label">Compare with similar campaigns</span>
+            </div>
+            <div class="control-group">
+                <button class="btn btn--secondary" id="exportBtn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Export Analytics
+                </button>
+            </div>
+            <div class="control-group last-update">
+                <span class="update-text">Last updated: Nov 29, 2025 5:00 PM IST</span>
+            </div>
+        </section>
+
+        <!-- Main Dashboard Grid -->
+        <div class="dashboard-grid">
+            <!-- Campaign Forecast (Left Panel) -->
+            <section class="panel forecast-panel">
+                <div class="panel-header">
+                    <h2 class="panel-title">Campaign Performance Forecast</h2>
+                    <span class="confidence-badge">95% confidence</span>
+                </div>
+                <div class="chart-container">
+                    <canvas id="forecastChart"></canvas>
+                </div>
+                <div class="forecast-insights">
+                    <div class="insight-card insight-card--success">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        <p>On track to reach 420/500 beneficiaries by end of campaign</p>
+                    </div>
+                    <div class="insight-card insight-card--warning">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                        <p>Target: 500 beneficiaries | Projected shortfall: 16%</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- KPI Metrics (Center-Top) -->
+            <section class="panel kpi-panel">
+                <div class="panel-header">
+                    <h2 class="panel-title">Key Performance Indicators</h2>
+                    <span class="day-badge">Day 5 of 15</span>
+                </div>
+                <div class="kpi-grid" id="kpiGrid">
+                    <!-- KPIs will be dynamically inserted -->
+                </div>
+            </section>
+
+            <!-- Block Performance (Right Panel) -->
+            <section class="panel block-panel">
+                <div class="panel-header">
+                    <h2 class="panel-title">Block-by-Block Performance</h2>
+                </div>
+                <div class="heatmap-container" id="heatmapContainer">
+                    <!-- Heatmap will be dynamically inserted -->
+                </div>
+                <div class="ranking-table">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Block</th>
+                                <th>Coverage</th>
+                                <th>Tasks</th>
+                                <th>ASHA</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rankingTableBody">
+                            <!-- Ranking rows will be dynamically inserted -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Predictive Insights (Center-Bottom) -->
+            <section class="panel insights-panel">
+                <div class="panel-header">
+                    <h2 class="panel-title">AI-Driven Insights</h2>
+                    <span class="ai-badge">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
+                        </svg>
+                        AI Powered
+                    </span>
+                </div>
+                <div class="insights-list" id="insightsList">
+                    <!-- Insights will be dynamically inserted -->
+                </div>
+            </section>
+        </div>
+
+        <!-- Historical Comparison (Expandable) -->
+        <section class="panel comparison-panel" id="comparisonPanel" style="display: none;">
+            <div class="panel-header">
+                <h2 class="panel-title">Historical Comparison</h2>
+                <p class="panel-subtitle">How does this campaign compare to past campaigns?</p>
+            </div>
+            <div class="comparison-content">
+                <div class="comparison-table-wrapper">
+                    <table class="comparison-table">
+                        <thead>
+                            <tr>
+                                <th>Metric</th>
+                                <th>This Campaign (Day 5)</th>
+                                <th>Avg Similar Campaign (Day 5)</th>
+                                <th>Difference</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>Coverage Rate</td>
+                                <td>65%</td>
+                                <td>60%</td>
+                                <td class="positive">+5%</td>
+                            </tr>
+                            <tr>
+                                <td>Beneficiaries Reached</td>
+                                <td>325</td>
+                                <td>300</td>
+                                <td class="positive">+8%</td>
+                            </tr>
+                            <tr>
+                                <td>Task Completion</td>
+                                <td>67%</td>
+                                <td>70%</td>
+                                <td class="negative">-3%</td>
+                            </tr>
+                            <tr>
+                                <td>ASHA Engagement</td>
+                                <td>92%</td>
+                                <td>85%</td>
+                                <td class="positive">+7%</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="comparison-insight">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="16" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    </svg>
+                    <p>This campaign is ahead of pace in coverage and engagement but lagging in task completion</p>
+                </div>
+                <div class="historical-campaigns">
+                    <h3>Past Campaign Performance</h3>
+                    <div class="campaign-history-grid">
+                        <div class="history-card">
+                            <h4>Maternal Health Awareness</h4>
+                            <p class="history-date">6 months ago</p>
+                            <div class="history-metrics">
+                                <span>Day 5: 60%</span>
+                                <span class="arrow">→</span>
+                                <span>Final: 75%</span>
+                            </div>
+                        </div>
+                        <div class="history-card">
+                            <h4>Immunization Campaign</h4>
+                            <p class="history-date">3 months ago</p>
+                            <div class="history-metrics">
+                                <span>Day 5: 70%</span>
+                                <span class="arrow">→</span>
+                                <span>Final: 88%</span>
+                            </div>
+                        </div>
+                        <div class="history-card">
+                            <h4>ASHA Training Program</h4>
+                            <p class="history-date">2 months ago</p>
+                            <div class="history-metrics">
+                                <span>Day 5: 55%</span>
+                                <span class="arrow">→</span>
+                                <span>Final: 82%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
