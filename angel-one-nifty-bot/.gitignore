@@ -1,0 +1,4 @@
+.env
+__pycache__/
+*.pyc
+angel_one_bot/.cache/
