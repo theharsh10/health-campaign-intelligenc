@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +51,24 @@ class OrderManager:
     def get_holdings(self) -> dict:
         return self.smart_api.holding()
 
-    def has_open_position(self, trading_symbol: str) -> bool:
-        """Checks the broker's live position book rather than assuming flat,
-        so a restarted process picks up an already-open position correctly.
+    def get_open_position(self, trading_symbol: str) -> Optional[dict]:
+        """Looks up the broker's live position record for a symbol, rather
+        than assuming flat, so a restarted process picks up an
+        already-open position (and its entry price) correctly.
         """
         response = self.get_positions()
         positions = (response or {}).get("data") or []
         for position in positions:
             if position.get("tradingsymbol") == trading_symbol and int(position.get("netqty", 0)) != 0:
-                return True
-        return False
+                return position
+        return None
+
+    def has_open_position(self, trading_symbol: str) -> bool:
+        return self.get_open_position(trading_symbol) is not None
+
+    def get_position_entry_price(self, trading_symbol: str) -> Optional[float]:
+        position = self.get_open_position(trading_symbol)
+        if position is None:
+            return None
+        avg_price = position.get("avgnetprice") or position.get("netprice")
+        return float(avg_price) if avg_price is not None else None

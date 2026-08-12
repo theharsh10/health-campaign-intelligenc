@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Optional
 
-from .strategy import detect_crossover_signal, simple_moving_average
+from .strategy import detect_crossover_signal, evaluate_stop_loss_take_profit, simple_moving_average
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -17,6 +17,7 @@ class Trade:
     exit_time: str
     exit_price: float
     quantity: int
+    exit_reason: str = "crossover"  # "crossover" | "stop_loss" | "take_profit" | "end_of_data"
 
     @property
     def pnl(self) -> float:
@@ -54,12 +55,20 @@ class BacktestResult:
             max_dd = min(max_dd, equity - peak)
         return max_dd
 
+    @property
+    def exit_reason_counts(self) -> dict:
+        counts: dict = {}
+        for t in self.trades:
+            counts[t.exit_reason] = counts.get(t.exit_reason, 0) + 1
+        return counts
+
     def summary(self) -> str:
         avg_pnl = self.total_pnl / self.num_trades if self.num_trades else 0.0
+        reasons = ", ".join(f"{reason}={count}" for reason, count in sorted(self.exit_reason_counts.items()))
         return (
             f"Trades: {self.num_trades} | Win rate: {self.win_rate:.1f}% | "
             f"Total P&L: {self.total_pnl:.2f} | Avg P&L/trade: {avg_pnl:.2f} | "
-            f"Max drawdown: {self.max_drawdown:.2f}"
+            f"Max drawdown: {self.max_drawdown:.2f} | Exits: {reasons or 'none'}"
         )
 
 
@@ -68,22 +77,33 @@ def run_backtest(
     fast_period: int = 9,
     slow_period: int = 21,
     quantity: int = 1,
+    stop_loss_pct: Optional[float] = None,
+    take_profit_pct: Optional[float] = None,
 ) -> BacktestResult:
     """Walks candle-by-candle applying the exact same crossover rule as
-    live trading (strategy.detect_crossover_signal) and simulates
-    entering/exiting at the crossover bar's close price.
+    live trading (strategy.detect_crossover_signal), with an optional
+    stop-loss/take-profit exit (strategy.evaluate_stop_loss_take_profit)
+    checked against each bar's actual low/high ahead of the crossover
+    rule while in a position.
 
     candles: list of [timestamp, open, high, low, close, volume], as
-    returned by MarketData.get_historical_candles(). No slippage, fees,
-    or margin are modeled — this estimates strategy behavior, not
-    realized returns.
+    returned by MarketData.get_historical_candles(). Stop-loss/take-profit
+    fills are assumed to happen exactly at the threshold price; crossover
+    exits fill at the bar's close. No slippage, fees, or margin are
+    modeled — this estimates strategy behavior, not realized returns.
     """
     if fast_period >= slow_period:
         raise ValueError("fast_period must be shorter than slow_period")
     if quantity <= 0:
         raise ValueError("quantity must be positive")
+    if stop_loss_pct is not None and stop_loss_pct <= 0:
+        raise ValueError("stop_loss_pct must be positive")
+    if take_profit_pct is not None and take_profit_pct <= 0:
+        raise ValueError("take_profit_pct must be positive")
 
     timestamps = [c[0] for c in candles]
+    highs = [c[2] for c in candles]
+    lows = [c[3] for c in candles]
     closes = [c[4] for c in candles]
 
     fast = simple_moving_average(closes, fast_period)
@@ -95,6 +115,18 @@ def run_backtest(
     entry_price: Optional[float] = None
 
     for i in range(1, len(closes)):
+        if in_position:
+            hit = evaluate_stop_loss_take_profit(entry_price, lows[i], highs[i], stop_loss_pct, take_profit_pct)
+            if hit is not None:
+                exit_price, reason = hit
+                result.trades.append(
+                    Trade(entry_time, entry_price, timestamps[i], exit_price, quantity, reason)
+                )
+                in_position = False
+                entry_time = None
+                entry_price = None
+                continue  # SL/TP exit takes priority over a crossover on the same bar
+
         signal = detect_crossover_signal(fast[i - 1], slow[i - 1], fast[i], slow[i], in_position)
 
         if signal == "BUY":
@@ -103,13 +135,7 @@ def run_backtest(
             entry_price = closes[i]
         elif signal == "SELL" and entry_price is not None:
             result.trades.append(
-                Trade(
-                    entry_time=entry_time,
-                    entry_price=entry_price,
-                    exit_time=timestamps[i],
-                    exit_price=closes[i],
-                    quantity=quantity,
-                )
+                Trade(entry_time, entry_price, timestamps[i], closes[i], quantity, "crossover")
             )
             in_position = False
             entry_time = None
@@ -119,13 +145,7 @@ def run_backtest(
     # silently dropping it, so the report reflects the full run.
     if in_position and entry_price is not None:
         result.trades.append(
-            Trade(
-                entry_time=entry_time,
-                entry_price=entry_price,
-                exit_time=timestamps[-1],
-                exit_price=closes[-1],
-                quantity=quantity,
-            )
+            Trade(entry_time, entry_price, timestamps[-1], closes[-1], quantity, "end_of_data")
         )
 
     return result
@@ -142,6 +162,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fast-period", type=int, default=9)
     parser.add_argument("--slow-period", type=int, default=21)
     parser.add_argument("--quantity", type=int, default=75)
+    parser.add_argument("--stop-loss-pct", type=float, default=None, help="Exit if price falls this %% from entry")
+    parser.add_argument("--take-profit-pct", type=float, default=None, help="Exit if price rises this %% from entry")
     return parser.parse_args()
 
 
@@ -175,16 +197,24 @@ def main() -> None:
         )
         logger.info("Fetched %d candles for %s", len(candles), option["symbol"])
 
-        result = run_backtest(candles, args.fast_period, args.slow_period, args.quantity)
+        result = run_backtest(
+            candles,
+            args.fast_period,
+            args.slow_period,
+            args.quantity,
+            stop_loss_pct=args.stop_loss_pct,
+            take_profit_pct=args.take_profit_pct,
+        )
         logger.info(result.summary())
         for trade in result.trades:
             logger.info(
-                "  %s @ %.2f -> %s @ %.2f | P&L: %.2f",
+                "  %s @ %.2f -> %s @ %.2f | P&L: %.2f | exit: %s",
                 trade.entry_time,
                 trade.entry_price,
                 trade.exit_time,
                 trade.exit_price,
                 trade.pnl,
+                trade.exit_reason,
             )
     finally:
         session.logout()

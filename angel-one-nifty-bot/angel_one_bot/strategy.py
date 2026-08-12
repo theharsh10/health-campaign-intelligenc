@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .market_data import MarketData
 
@@ -53,25 +53,67 @@ def detect_crossover_signal(
     return "HOLD"
 
 
+def evaluate_stop_loss_take_profit(
+    entry_price: Optional[float],
+    low: float,
+    high: float,
+    stop_loss_pct: Optional[float] = None,
+    take_profit_pct: Optional[float] = None,
+) -> Optional[Tuple[float, str]]:
+    """Checks whether price action in [low, high] breached a stop-loss or
+    take-profit threshold measured from entry_price. Returns
+    (exit_price, reason) if so, else None. Pure function, shared by live
+    trading (called with low == high == current LTP) and the backtester
+    (called with each candle's actual low/high).
+
+    If both thresholds are crossed within the same bar, stop-loss takes
+    priority — OHLC data alone can't tell us which happened first
+    intrabar, so this is the conservative assumption.
+    """
+    if entry_price is None:
+        return None
+
+    if stop_loss_pct is not None:
+        stop_price = entry_price * (1 - stop_loss_pct / 100)
+        if low <= stop_price:
+            return stop_price, "stop_loss"
+
+    if take_profit_pct is not None:
+        target_price = entry_price * (1 + take_profit_pct / 100)
+        if high >= target_price:
+            return target_price, "take_profit"
+
+    return None
+
+
 @dataclass
 class SmaCrossoverStrategy:
     """Classic fast/slow SMA crossover on the traded instrument's own
     closing prices (the option contract itself, so signals line up with
-    what main.py actually places orders on).
+    what main.py actually places orders on), with an optional
+    percentage-based stop-loss/take-profit exit checked ahead of the
+    crossover rule while in a position.
 
-    `in_position` must be tracked by the caller across calls — this class
-    is stateless per call so it can be reused for a dry-run check, a live
-    polling loop, or a backtest alike.
+    `in_position` (and, once stop-loss/take-profit is configured,
+    `entry_price`) must be tracked by the caller across calls — this
+    class is stateless per call so it can be reused for a dry-run check,
+    a live polling loop, or a backtest alike.
     """
 
     fast_period: int = 9
     slow_period: int = 21
     interval: str = "FIVE_MINUTE"
     lookback_days: int = 5
+    stop_loss_pct: Optional[float] = None
+    take_profit_pct: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.fast_period >= self.slow_period:
             raise ValueError("fast_period must be shorter than slow_period")
+        if self.stop_loss_pct is not None and self.stop_loss_pct <= 0:
+            raise ValueError("stop_loss_pct must be positive")
+        if self.take_profit_pct is not None and self.take_profit_pct <= 0:
+            raise ValueError("take_profit_pct must be positive")
 
     def evaluate(self, closes: List[float], in_position: bool = False) -> str:
         """Evaluates the crossover rule against a closing-price series,
@@ -97,8 +139,27 @@ class SmaCrossoverStrategy:
         )
         return signal
 
-    def generate_signal(self, smart_api, option: dict, in_position: bool = False) -> str:
+    def generate_signal(
+        self,
+        smart_api,
+        option: dict,
+        in_position: bool = False,
+        entry_price: Optional[float] = None,
+    ) -> str:
         market_data = MarketData(smart_api)
+
+        if in_position and (self.stop_loss_pct is not None or self.take_profit_pct is not None):
+            current_price = market_data.get_ltp(option["exch_seg"], option["symbol"], option["token"])
+            hit = evaluate_stop_loss_take_profit(
+                entry_price, current_price, current_price, self.stop_loss_pct, self.take_profit_pct
+            )
+            if hit is not None:
+                _, reason = hit
+                logger.info(
+                    "%s triggered at LTP %.2f (entry %.2f)", reason, current_price, entry_price
+                )
+                return "SELL"
+
         to_date = datetime.now()
         from_date = to_date - timedelta(days=self.lookback_days)
 
