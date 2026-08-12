@@ -6,13 +6,15 @@ load_dotenv()
 
 API_KEY = os.getenv("ANGEL_API_KEY")
 CLIENT_ID = os.getenv("ANGEL_CLIENT_ID")
-PASSWORD = os.getenv("ANGEL_PASSWORD")
+PIN = os.getenv("ANGEL_PIN")
 TOTP_SECRET = os.getenv("ANGEL_TOTP_SECRET")
 
 INSTRUMENT_MASTER_URL = os.getenv(
     "INSTRUMENT_MASTER_URL",
     "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json",
 )
+INSTRUMENT_CACHE_PATH = os.path.join(os.path.dirname(__file__), "data", "instruments.json")
+INSTRUMENT_CACHE_MAX_AGE_HOURS = float(os.getenv("INSTRUMENT_CACHE_MAX_AGE_HOURS", "24"))
 
 PAPER_TRADING = os.getenv("PAPER_TRADING", "true").lower() == "true"
 
@@ -25,7 +27,7 @@ SMARTAPI_WS_URL = "wss://smartapisocket.angelone.in/smart-stream"
 LOG_DIR = os.path.join(os.path.dirname(__file__), "logs")
 DB_PATH = os.path.join(os.path.dirname(__file__), "database", "trading.db")
 
-REQUIRED_SETTINGS = ["API_KEY", "CLIENT_ID", "PASSWORD", "TOTP_SECRET"]
+REQUIRED_SETTINGS = ["API_KEY", "CLIENT_ID", "PIN", "TOTP_SECRET"]
 
 
 def validate_config():

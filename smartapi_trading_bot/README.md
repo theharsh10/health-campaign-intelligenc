@@ -27,12 +27,18 @@ is via log files (`logs/trading_bot.log`) and a SQLite database
    ```
 
    `.env` is gitignored — never commit it, and never paste real API keys,
-   passwords, or TOTP secrets into commits, issues, or chat.
+   PINs, or TOTP secrets into commits, issues, or chat.
 
    > If you have ever pasted these credentials anywhere outside your local
    > `.env` (chat, issue tracker, ticket, etc.), rotate the API key/secret,
-   > change your account password, and regenerate the TOTP secret in the
+   > change your account PIN, and regenerate the TOTP secret in the
    > SmartAPI dashboard before going live.
+
+   `ANGEL_TOTP_SECRET` is the base32 secret shown once when you enable TOTP
+   on your SmartAPI app — not a 6-digit code. `auth/login.py` feeds it to
+   `pyotp.TOTP(...).now()` on every login call to generate a fresh 6-digit
+   OTP, since Angel One's TOTP expires within seconds. Never hardcode a
+   captured 6-digit code — it stops working almost immediately.
 
 4. Test authentication only, before anything else:
 
@@ -40,14 +46,18 @@ is via log files (`logs/trading_bot.log`) and a SQLite database
    python -m auth.login
    ```
 
-   You should see "Login successful" and a verified profile.
+   You should see "Login successful" and a verified profile. If you get
+   "Invalid totp", check: the secret is correct, your system clock is
+   synced (TOTP is time-based), you're using the secret and not a stale
+   6-digit code, and `smartapi-python` is up to date.
 
 ## Project layout
 
 ```
 config.py            environment-driven settings
 auth/login.py         SmartAPI login + TOTP + session verification
-data/instruments.py   instrument master download + CE/PE token lookup
+data/instruments.py   instrument master download/cache + CE/PE token lookup
+data/instruments.json local cache of the instrument master (gitignored, auto-created)
 data/historical.py    historical OHLCV candles
 data/websocket.py     SmartWebSocketV2 live tick feed
 strategy/indicators.py  EMA, RSI, VWAP, 3x Supertrend
@@ -76,6 +86,14 @@ paper sessions and are comfortable with the risk settings
 
 ## Notes / known simplifications
 
+- The instrument master (`OpenAPIScripMaster.json`) is large, so
+  `data/instruments.py` caches it to `data/instruments.json` and only
+  re-downloads when the cache is missing or older than
+  `INSTRUMENT_CACHE_MAX_AGE_HOURS` (default 24h) — it is not re-fetched
+  every cycle.
+- Angel One publishes the `strike` field scaled by 100 (e.g. `1750000`
+  means a strike of 17500). `data/instruments.py` corrects this once, at
+  load time, so every other module works in plain rupees.
 - `main.py` uses the underlying's own candles to score signals and, as a
   placeholder, treats the underlying's close as the option entry price.
   For real trading, fetch live option LTP via `data/websocket.py` (see

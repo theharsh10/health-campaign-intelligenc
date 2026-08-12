@@ -20,9 +20,13 @@ class AngelSession:
         config.validate_config()
 
         self.api = SmartConnect(api_key=config.API_KEY)
+
+        # Angel One's TOTP is a time-limited 6-digit code derived from the
+        # secret, not the secret itself — it must be regenerated on every
+        # login attempt via pyotp, right before calling generateSession.
         totp = pyotp.TOTP(config.TOTP_SECRET).now()
 
-        session = self.api.generateSession(config.CLIENT_ID, config.PASSWORD, totp)
+        session = self.api.generateSession(config.CLIENT_ID, config.PIN, totp)
 
         if not session or not session.get("status"):
             logger.error("Login failed: %s", session)

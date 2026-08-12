@@ -1,3 +1,8 @@
+import json
+import os
+import time
+
+import numpy as np
 import pandas as pd
 import requests
 
@@ -8,18 +13,57 @@ logger = get_logger()
 
 _CACHE = {"df": None}
 
+# Angel One's OpenAPIScripMaster.json publishes "strike" scaled by 100
+# (e.g. "1750000.000000" means a strike of 17500). This is the single
+# place that scaling is corrected — everything downstream (option
+# selection, ATM calculation, contract lookup) works in plain rupees.
+STRIKE_SCALE = 100
+
+
+def _cache_is_fresh(path, max_age_hours):
+    if not os.path.exists(path):
+        return False
+    age_hours = (time.time() - os.path.getmtime(path)) / 3600
+    return age_hours < max_age_hours
+
+
+def _download_instruments():
+    logger.info("Downloading instrument master from %s", config.INSTRUMENT_MASTER_URL)
+    response = requests.get(config.INSTRUMENT_MASTER_URL, timeout=60)
+    response.raise_for_status()
+    data = response.json()
+
+    os.makedirs(os.path.dirname(config.INSTRUMENT_CACHE_PATH), exist_ok=True)
+    with open(config.INSTRUMENT_CACHE_PATH, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+
+    logger.info("Instrument master downloaded and cached: %d rows", len(data))
+    return data
+
 
 def load_instrument_master(force_refresh=False):
-    """Downloads and caches the full Angel One instrument master as a DataFrame."""
+    """
+    Loads the Angel One instrument master as a DataFrame.
+
+    Uses a local on-disk cache (config.INSTRUMENT_CACHE_PATH) so the bot
+    doesn't re-download the full instrument dump on every cycle — only
+    when the cache is missing, older than INSTRUMENT_CACHE_MAX_AGE_HOURS,
+    or force_refresh=True is passed.
+    """
     if _CACHE["df"] is not None and not force_refresh:
         return _CACHE["df"]
 
-    logger.info("Downloading instrument master from %s", config.INSTRUMENT_MASTER_URL)
-    response = requests.get(config.INSTRUMENT_MASTER_URL, timeout=30)
-    response.raise_for_status()
+    if force_refresh or not _cache_is_fresh(
+        config.INSTRUMENT_CACHE_PATH, config.INSTRUMENT_CACHE_MAX_AGE_HOURS
+    ):
+        data = _download_instruments()
+    else:
+        logger.info("Using cached instrument master: %s", config.INSTRUMENT_CACHE_PATH)
+        with open(config.INSTRUMENT_CACHE_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
 
-    df = pd.DataFrame(response.json())
-    df["strike"] = pd.to_numeric(df.get("strike"), errors="coerce")
+    df = pd.DataFrame(data)
+    df["strike"] = pd.to_numeric(df.get("strike"), errors="coerce") / STRIKE_SCALE
     df["expiry"] = pd.to_datetime(df.get("expiry"), errors="coerce", format="%d%b%Y")
 
     _CACHE["df"] = df
@@ -48,14 +92,14 @@ def find_option(df, underlying, expiry, strike, option_type):
 
     underlying: e.g. "NIFTY"
     expiry: datetime-like, matched against the instrument master's expiry column
-    strike: float, e.g. 24550
+    strike: float, in plain rupees, e.g. 24550
     option_type: "CE" or "PE"
     """
     expiry = pd.to_datetime(expiry)
     result = df[
         (df["name"] == underlying)
         & (df["expiry"] == expiry)
-        & (df["strike"] == strike)
+        & np.isclose(df["strike"], strike, atol=0.01)
         & (df["instrumenttype"] == "OPTIDX")
         & (df["symbol"].str.endswith(option_type))
     ]
