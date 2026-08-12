@@ -18,9 +18,22 @@ LTP_MODE = 1
 QUOTE_MODE = 2
 SNAP_QUOTE_MODE = 3
 
+# Angel One's feed sends prices as integer paise, e.g. 2453775 = 24537.75.
+PRICE_SCALE = 100
+
+
+def to_rupees(paise_price):
+    return paise_price / PRICE_SCALE
+
 
 class LiveFeed:
-    """Thin wrapper around SmartWebSocketV2 for subscribing to live ticks."""
+    """
+    Thin wrapper around SmartWebSocketV2 for subscribing to live ticks.
+
+    connect() blocks (it runs the socket's own event loop), so callers that
+    need a bounded session should run it in a background thread and call
+    disconnect() when done — see test_market_data.py for an example.
+    """
 
     def __init__(self, session, on_tick):
         self.session = session
@@ -39,19 +52,16 @@ class LiveFeed:
 
     def subscribe(self, exchange_type, tokens, mode=QUOTE_MODE):
         self._subscriptions.append(
-            {"correlation_id": "feed", "action": 1, "params": {
-                "mode": mode,
-                "tokenList": [{"exchangeType": exchange_type, "tokens": tokens}],
-            }}
+            {"mode": mode, "tokenList": [{"exchangeType": exchange_type, "tokens": tokens}]}
         )
 
     def _on_open(self, wsapp):
         logger.info("WebSocket connected")
         for sub in self._subscriptions:
-            self.ws.subscribe(sub["correlation_id"], sub["params"]["mode"], sub["params"]["tokenList"])
+            self.ws.subscribe("feed", sub["mode"], sub["tokenList"])
 
-    def _on_data(self, wsapp, message):
-        self.on_tick(message)
+    def _on_data(self, wsapp, tick):
+        self.on_tick(tick)
 
     def _on_error(self, wsapp, error):
         logger.error("WebSocket error: %s", error)
@@ -61,3 +71,6 @@ class LiveFeed:
 
     def connect(self):
         self.ws.connect()
+
+    def disconnect(self):
+        self.ws.close_connection()

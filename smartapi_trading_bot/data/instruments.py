@@ -71,18 +71,37 @@ def load_instrument_master(force_refresh=False):
     return df
 
 
+# Index instruments are listed under a human display name rather than the
+# short symbol traders use, e.g. NIFTY's spot row has symbol "Nifty 50",
+# not "NIFTY". Stocks don't need this — their symbol is "<NAME>-EQ".
+INDEX_DISPLAY_NAMES = {
+    "NIFTY": "Nifty 50",
+    "BANKNIFTY": "Nifty Bank",
+    "FINNIFTY": "Nifty Fin Service",
+}
+
+
 def get_underlying_token(df, symbol="NIFTY", exch_seg="NSE"):
     """Finds the token for the underlying index/stock, e.g. NIFTY spot."""
+    if symbol.upper() in INDEX_DISPLAY_NAMES:
+        display_name = INDEX_DISPLAY_NAMES[symbol.upper()]
+        match = df[(df["symbol"].str.lower() == display_name.lower()) & (df["exch_seg"] == exch_seg)]
+        if not match.empty:
+            return match.iloc[0]
+
     match = df[
         (df["name"] == symbol)
         & (df["exch_seg"] == exch_seg)
-        & (df["symbol"] == f"{symbol}-EQ" if exch_seg == "NSE" else True)
+        & (df["symbol"] == f"{symbol}-EQ")
     ]
     if match.empty:
-        # Index symbols (e.g. NIFTY 50) are listed differently from stocks
         match = df[(df["symbol"].str.upper() == symbol.upper()) & (df["exch_seg"] == exch_seg)]
     if match.empty:
-        raise LookupError(f"No token found for {symbol} on {exch_seg}")
+        raise LookupError(
+            f"No token found for {symbol} on {exch_seg}. Inspect the instrument "
+            f"master directly (df[df['name'].str.contains('{symbol}', case=False)]) "
+            "to find the correct symbol — Angel One's naming for indices varies."
+        )
     return match.iloc[0]
 
 

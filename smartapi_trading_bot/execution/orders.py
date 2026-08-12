@@ -31,13 +31,17 @@ def place_order(api, tradingsymbol, symboltoken, exchange, transaction_type, qua
         logger.info("[PAPER] Order created: %s", {**order_params, "orderid": order_id})
         return {"status": True, "orderid": order_id, "paper": True, "params": order_params}
 
-    response = api.placeOrder(order_params)
-    logger.info("Order placed: %s -> %s", order_params, response)
+    # SmartConnect.placeOrder() returns the order ID as a plain string on
+    # success, or None on failure — not a {"status": ...} envelope like
+    # most other SmartAPI calls. Wrap it to match the paper-trading shape
+    # so callers (order_status, main.py) can treat both the same way.
+    order_id = api.placeOrder(order_params)
+    logger.info("Order placed: %s -> orderid=%s", order_params, order_id)
 
-    if not response or not response.get("status"):
-        raise RuntimeError(f"Order placement failed: {response}")
+    if not order_id:
+        raise RuntimeError(f"Order placement failed: {order_params}")
 
-    return response
+    return {"status": True, "orderid": order_id, "paper": False, "params": order_params}
 
 
 def exit_order(api, tradingsymbol, symboltoken, exchange, quantity, product_type="INTRADAY"):

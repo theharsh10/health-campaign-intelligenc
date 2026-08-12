@@ -1,7 +1,10 @@
 .env
 __pycache__/
 *.pyc
-logs/*.log
+# SmartWebSocketV2 itself writes logs/<date>/app.log relative to cwd, in
+# addition to our own logs/trading_bot.log — ignore everything under logs/.
+logs/*
+!logs/.gitkeep
 database/*.db
 data/instruments.json
 data/candles/*

@@ -32,8 +32,14 @@ class AngelSession:
             logger.error("Login failed: %s", session)
             raise RuntimeError(f"SmartAPI login failed: {session}")
 
-        self.auth_token = session["data"]["jwtToken"]
-        self.refresh_token = session["data"]["refreshToken"]
+        # SmartConnect.generateSession() actually returns the getProfile()
+        # response with jwtToken/refreshToken/feedToken merged into it —
+        # and it stores the jwtToken there with a "Bearer " prefix already
+        # applied. Pulling from smart_api.access_token instead gives the
+        # raw JWT, which is what SmartWebSocketV2's Authorization header
+        # needs; using the prefixed value would break the socket auth.
+        self.auth_token = self.api.access_token
+        self.refresh_token = self.api.refresh_token
         self.feed_token = self.api.getfeedToken()
 
         logger.info("Login successful for client %s", config.CLIENT_ID)
