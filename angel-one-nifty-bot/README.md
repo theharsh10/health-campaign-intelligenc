@@ -54,16 +54,31 @@ are never hardcoded in source.
 
 ## Usage
 
+Single check — evaluates the SMA crossover once and exits:
+
 ```bash
 python -m angel_one_bot.main --expiry 28AUG2025 --strike 24500 --option-type CE --quantity 75
 ```
 
-By default the bot runs in **dry-run mode** — it logs the order it would
-place but does not send it. Pass `--live` to actually place a real order:
+Continuous polling — checks for a crossover every `--poll-seconds` and
+tracks position state (BUY to enter, SELL to exit) across iterations:
 
 ```bash
-python -m angel_one_bot.main --expiry 28AUG2025 --strike 24500 --option-type CE --quantity 75 --live
+python -m angel_one_bot.main --expiry 28AUG2025 --strike 24500 --option-type CE \
+    --quantity 75 --loop --poll-seconds 300 --fast-period 9 --slow-period 21 --interval FIVE_MINUTE
 ```
+
+By default the bot runs in **dry-run mode** — it logs the order it would
+place but does not send it. Pass `--live` to actually place real orders:
+
+```bash
+python -m angel_one_bot.main --expiry 28AUG2025 --strike 24500 --option-type CE --quantity 75 --loop --live
+```
+
+At startup the bot checks your actual broker positions
+(`OrderManager.has_open_position()`) to seed its `in_position` state, so
+restarting a `--loop` run mid-session doesn't lose track of an open
+position. Position state during a single run is otherwise in-memory only.
 
 ### Live tick streaming (WebSocket)
 
@@ -104,13 +119,32 @@ feed.run_forever()  # blocking — connects and streams ticks until feed.close()
 - `angel_one_bot/instruments.py` — downloads and caches Angel One's instrument master; looks up NIFTY index and NIFTY CE/PE symbol tokens.
 - `angel_one_bot/market_data.py` — LTP and historical candle data (REST).
 - `angel_one_bot/websocket_feed.py` — `NiftyTickFeed`: live tick streaming over WebSocket, with reconnect/re-login handling.
-- `angel_one_bot/orders.py` — `OrderManager`: place/cancel orders, order book, positions, holdings.
-- `angel_one_bot/strategy.py` — signal generator. **Placeholder that always returns `HOLD`** — replace with real strategy logic before trading live.
-- `angel_one_bot/main.py` — CLI entry point wiring the pieces together.
+- `angel_one_bot/orders.py` — `OrderManager`: place/cancel orders, order book, positions, holdings, and `has_open_position()` for restart-safe state.
+- `angel_one_bot/strategy.py` — `SmaCrossoverStrategy`: fast/slow SMA crossover on the traded contract's own closing prices.
+- `angel_one_bot/main.py` — CLI entry point: single-check or `--loop` polling mode, wiring signal -> order.
+
+## Strategy: SMA crossover
+
+`SmaCrossoverStrategy` (in `strategy.py`) computes a fast and a slow simple
+moving average from the option contract's own historical candles
+(`--interval`, default `FIVE_MINUTE`):
+
+- Fast SMA crosses **above** the slow SMA while flat -> **BUY** (enter).
+- Fast SMA crosses **below** the slow SMA while in a position -> **SELL** (exit).
+- No crossover on the latest candle -> **HOLD**.
+
+`fast_period`/`slow_period` (CLI: `--fast-period`/`--slow-period`, default
+9/21) and `interval` are configurable. `simple_moving_average()` is a plain
+Python function with no extra dependency, so it's easy to unit test or swap
+for a different indicator.
+
+This is a real, working crossover — not a placeholder — but it is a simple
+example strategy, not a validated or profitable one. Backtest and paper
+trade before running `--live`.
 
 ## Security notes
 
 - Never commit `.env` or hardcode credentials/tokens — `.gitignore` already excludes `.env` and the instrument-master cache.
 - The auth token is short-lived; anyone holding a valid token or your TOTP secret can access your account within its authorization scope. Treat all four credential values (API key, client ID, password, TOTP secret) as secrets.
-- `strategy.py` intentionally ships as a no-op (always `HOLD`) so the bot cannot place unintended live orders — you must implement and test real signal logic yourself before using `--live`.
+- `--live` sends real orders. Always test with `--loop` in dry-run (no `--live`) first and confirm the logged BUY/SELL sequence looks correct before adding `--live`.
 - This code is provided for educational/scaffolding purposes only and is not financial advice.
